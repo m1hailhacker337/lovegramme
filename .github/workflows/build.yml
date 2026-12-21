@@ -1,0 +1,59 @@
+name: Build LoveGram
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      APP_NAME: LoveGram
+      PACKAGE: org.lovegram.messenger
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Telegram source
+        run: git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/DrKLO/Telegram.git src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android tools
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+
+      - name: Apply LoveGram settings
+        working-directory: src
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_HASH" || { echo "Add APP_ID and APP_HASH secrets"; exit 1; }
+          V=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
+          sed -i -E "s/(APP_ID = )[^;]+;/\1$APP_ID;/; s/(APP_HASH = )[^;]+;/\1\"$APP_HASH\";/" $V
+          sed -i -E "s/^APP_PACKAGE=.*/APP_PACKAGE=$PACKAGE/" gradle.properties
+          find . -name google-services.json -exec sed -i "s/org\.telegram\.messenger/$PACKAGE/g" {} +
+          find . -path '*/res/values*/strings.xml' -exec sed -i -E "s#(<string name=\"AppName(Beta)?\">)[^<]*#\1$APP_NAME#" {} +
+          sed -i -E 's/abiFilters .*/abiFilters "arm64-v8a"/' TMessagesProj_App/build.gradle
+          printf '\nandroid.defaults.buildfeatures.buildconfig=true\norg.gradle.jvmargs=-Xmx6g\n' >> gradle.properties
+          shopt -s nullglob
+          for p in ../patches/*.patch; do git apply "$p"; done
+
+      - name: Build APK
+        working-directory: src
+        run: ./gradlew :TMessagesProj_App:assembleAfatRelease --stacktrace
+
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$(find src/TMessagesProj_App/build/outputs/apk -name '*.apk' | head -n 1)" LoveGram.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" LoveGram.apk --title "LoveGram $GITHUB_RUN_NUMBER" --notes "Test build"
+          
