@@ -37,7 +37,7 @@ jobs:
         run: |
           test -n "$APP_ID" && test -n "$APP_HASH" || { echo "Add APP_ID and APP_HASH secrets"; exit 1; }
           V=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
-          sed -i -E "s/(APP_ID = )[^;]+;/\1$APP_ID;/; s/(APP_HASH = )[^;]+;/\1\"$APP_HASH\";/" $V
+          sed -i -E "s/(\bAPP_ID = )[^;]+;/\1$APP_ID;/; s/(APP_HASH = )[^;]+;/\1\"$APP_HASH\";/" $V
           sed -i -E "s/^APP_PACKAGE=.*/APP_PACKAGE=$PACKAGE/" gradle.properties
           find . -name google-services.json -exec sed -i "s/org\.telegram\.messenger/$PACKAGE/g" {} +
           find . -path '*/res/values*/strings.xml' -exec sed -i -E "s#(<string name=\"AppName(Beta)?\">)[^<]*#\1$APP_NAME#" {} +
